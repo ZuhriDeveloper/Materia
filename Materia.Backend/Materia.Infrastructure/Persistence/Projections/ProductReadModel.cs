@@ -20,4 +20,7 @@ public class ProductReadModel
 
     /// <summary>JSON array of category IDs assigned to this product.</summary>
     public string CategoryIdsJson { get; set; } = "[]";
+
+    /// <summary>JSON array of normalized spoken phrases learned from voice-order corrections.</summary>
+    public string AliasesJson { get; set; } = "[]";
 }

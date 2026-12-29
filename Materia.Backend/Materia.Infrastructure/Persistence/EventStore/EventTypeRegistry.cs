@@ -20,6 +20,7 @@ public static class EventTypeRegistry
         [nameof(ProductDescriptionUpdated)]  = typeof(ProductDescriptionUpdated),
         [nameof(ProductDeactivated)]         = typeof(ProductDeactivated),
         [nameof(ProductActivated)]           = typeof(ProductActivated),
+        [nameof(ProductAliasLearned)]        = typeof(ProductAliasLearned),
         [nameof(ProductCategoryAssigned)]    = typeof(ProductCategoryAssigned),
         [nameof(ProductCategoryRemoved)]     = typeof(ProductCategoryRemoved),
         [nameof(ProductUnitConversionAdded)] = typeof(ProductUnitConversionAdded),

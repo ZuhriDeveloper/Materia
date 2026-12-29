@@ -85,6 +85,7 @@ public static class DependencyInjection
         services.AddScoped<RemoveColorVariantCommandHandler>();
         services.AddScoped<SetColorVariantStatusCommandHandler>();
         services.AddScoped<ChangeProductBaseUnitCommandHandler>();
+        services.AddScoped<Commands.Inventory.LearnAlias.LearnProductAliasCommandHandler>();
 
         // Inventory — category commands
         services.AddScoped<CreateCategoryCommandHandler>();

@@ -22,7 +22,9 @@ public record ProductDto(
     // Most recent purchase price (harga beli) across supplier catalogs; null when none is recorded.
     decimal? LatestPurchasePrice = null,
     // True when at least one supplier catalogs this product.
-    bool HasSupplier = false)
+    bool HasSupplier = false,
+    // Normalized spoken phrases learned from PoS voice-order corrections. Empty when none.
+    IReadOnlyList<string>? Aliases = null)
 {
     /// <summary>
     /// Flags a product whose master data is incomplete and needs attention: it has no

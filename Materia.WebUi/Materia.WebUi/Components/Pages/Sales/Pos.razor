@@ -7,6 +7,7 @@
 @using MudBlazor
 @inject SaleApiClient           SaleApi
 @inject InventoryApiClient      InventoryApi
+@inject VoiceOrderApiClient     VoiceApi
 @inject CustomerApiClient       CustomerApi
 @inject StoreSettingsApiClient  StoreApi
 @inject NavigationManager       Navigation
@@ -156,7 +157,44 @@ else
                                        Size="Size.Large"
                                        OnClick="ScanAsync" />
                     </MudTooltip>
+                    <MudTooltip Text="@(_isRecording ? "Berhenti merekam" : "Sebutkan pesanan dengan suara")"
+                                Placement="Placement.Top">
+                        <MudIconButton Icon="@(_isRecording ? Icons.Material.Filled.Stop : Icons.Material.Filled.Mic)"
+                                       Variant="@(_isRecording ? Variant.Filled : Variant.Outlined)"
+                                       Color="@(_isRecording ? Color.Error : Color.Primary)"
+                                       Size="Size.Large"
+                                       Disabled="@_voiceProcessing"
+                                       OnClick="ToggleRecordingAsync" />
+                    </MudTooltip>
                 </div>
+
+                @if (_isRecording)
+                {
+                    <div class="d-flex align-center gap-2 mt-2">
+                        <MudProgressLinear Color="Color.Error" Indeterminate="true"
+                                           Class="flex-grow-1" Style="height:6px" />
+                        <MudText Typo="Typo.caption" Color="Color.Error">
+                            Merekam… sebutkan barangnya, lalu tekan berhenti.
+                        </MudText>
+                    </div>
+                }
+                else if (_voiceProcessing)
+                {
+                    <div class="d-flex align-center gap-2 mt-2">
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Mengenali suara…
+                        </MudText>
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(_voiceError))
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2 py-1"
+                              Icon="@Icons.Material.Filled.MicOff"
+                              ShowCloseIcon="true" CloseIconClicked="@(() => _voiceError = null)">
+                        @_voiceError
+                    </MudAlert>
+                }
                 @if (!string.IsNullOrEmpty(_scanMessage))
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2 py-1"
@@ -515,6 +553,126 @@ else
     </MudGrid>
 }
 
+@* ══════════════════════════════════════════════════════════════
+   VOICE ORDER REVIEW — nothing enters the cart until confirmed here.
+   ══════════════════════════════════════════════════════════════ *@
+<MudDialog @bind-Visible="_voiceDialogOpen" Options="_voiceDialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.RecordVoiceOver" Class="mr-2 mb-1" />
+            Tinjau Pesanan Suara
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_voiceTranscript"
+                      Label="Yang terdengar"
+                      Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense"
+                      Lines="2"
+                      HelperText="Perbaiki teksnya lalu tekan Cocokkan Ulang jika ada yang salah dengar."
+                      Adornment="Adornment.End"
+                      AdornmentIcon="@Icons.Material.Filled.Refresh"
+                      OnAdornmentClick="RematchAsync"
+                      AdornmentAriaLabel="Cocokkan ulang"
+                      Class="mb-3" />
+
+        @if (_voiceLines.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">
+                Tidak ada barang yang dikenali. Coba sebutkan ulang, atau perbaiki teks di atas
+                lalu tekan Cocokkan Ulang.
+            </MudAlert>
+        }
+        else
+        {
+            @if (_voiceLines.Any(l => l.Product is null))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                    Ada baris yang belum ketemu produknya. Pilih manual, atau hapus barisnya.
+                </MudAlert>
+            }
+
+            @foreach (var line in _voiceLines)
+            {
+                <MudPaper Outlined="true" Class="pa-3 mb-2 rounded-lg">
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Terdengar: <b>"@line.SpokenName"</b>@(line.Unit is null ? "" : $" · {line.Unit}")
+                        </MudText>
+                        <div class="d-flex align-center gap-1">
+                            @if (line.Product is not null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                         Color="@(line.IsConfident && !line.WasCorrected ? Color.Success : Color.Warning)"
+                                         Style="height:20px;font-size:.68rem">
+                                    @(line.WasCorrected ? "dikoreksi"
+                                        : line.IsConfident ? "yakin" : "periksa")
+                                </MudChip>
+                            }
+                            <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline"
+                                           Color="Color.Error" Size="Size.Small"
+                                           OnClick="@(() => _voiceLines.Remove(line))"
+                                           Title="Hapus baris" />
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2 align-center flex-wrap">
+                        <MudNumericField T="decimal"
+                                         Value="@line.Quantity"
+                                         ValueChanged="@(v => line.Quantity = v <= 0 ? 1 : v)"
+                                         Label="Qty" Min="0.01m" Step="1m"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Style="width:90px" />
+
+                        <MudAutocomplete T="ProductSearchDto"
+                                         Value="@line.Product"
+                                         ValueChanged="@(p => OnVoiceProductChanged(line, p))"
+                                         SearchFunc="SearchProductsAsync"
+                                         ToStringFunc="@(p => p?.Name ?? string.Empty)"
+                                         Label="Produk"
+                                         Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense"
+                                         Clearable="true" Immediate="true"
+                                         DebounceInterval="180" MinCharacters="1" MaxItems="8"
+                                         Class="flex-grow-1" Style="min-width:220px">
+                            <ItemTemplate Context="p">
+                                <div class="d-flex justify-space-between align-center px-1">
+                                    <MudText Typo="Typo.body2" Style="font-weight:600">@p.Name</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Rp @p.SalePrice.ToString("N0")
+                                    </MudText>
+                                </div>
+                            </ItemTemplate>
+                        </MudAutocomplete>
+                    </div>
+
+                    @if (line.Product is null && line.Candidates.Count > 0)
+                    {
+                        <div class="d-flex align-center gap-1 mt-2 flex-wrap">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Mungkin:</MudText>
+                            @foreach (var c in line.Candidates.Take(3))
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                         Color="Color.Primary"
+                                         OnClick="@(() => PickCandidateAsync(line, c))">
+                                    @c.Name
+                                </MudChip>
+                            }
+                        </div>
+                    }
+                </MudPaper>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CloseVoiceDialog" Disabled="@_voiceProcessing">Batal</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.AddShoppingCart"
+                   OnClick="ConfirmVoiceOrderAsync"
+                   Disabled="@(_voiceProcessing || _voiceLines.All(l => l.Product is null))">
+            Tambah @(_voiceLines.Count(l => l.Product is not null)) Item ke Keranjang
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @* Print template — shared component (compact Surat Jalan + 80mm thermal). *@
 @if (_printSaleDto is not null)
 {
@@ -543,6 +701,23 @@ else
 
     private string? _scanMessage;
     private IJSObjectReference? _scanner;
+
+    // ── Voice order ──────────────────────────────────────────────────────────
+    private IJSObjectReference? _voice;
+    private bool    _isRecording;
+    private bool    _voiceProcessing;
+    private string? _voiceError;
+    private bool    _voiceDialogOpen;
+    private string  _voiceTranscript = "";
+    private readonly List<VoiceLine> _voiceLines = [];
+
+    private static readonly DialogOptions _voiceDialogOptions = new()
+    {
+        MaxWidth = MaxWidth.Medium,
+        FullWidth = true,
+        CloseOnEscapeKey = true,
+        BackdropClick = false,   // a mis-click must not discard a reviewed list
+    };
 
     private readonly List<CartLine> _lines = [];
 
@@ -615,6 +790,7 @@ else
     {
         if (!firstRender) return;
         _scanner = await JS.InvokeAsync<IJSObjectReference>("import", "./js/pos-scanner.js");
+        _voice   = await JS.InvokeAsync<IJSObjectReference>("import", "./js/pos-voice.js");
         await FocusScanAsync();
     }
 
@@ -687,6 +863,143 @@ else
         await FocusScanAsync();
     }
 
+    // ── Voice order ──────────────────────────────────────────────────────────
+
+    private async Task ToggleRecordingAsync()
+    {
+        if (_voice is null) return;
+        _voiceError = null;
+
+        if (_isRecording)
+        {
+            await StopAndTranscribeAsync();
+            return;
+        }
+
+        var start = await _voice.InvokeAsync<VoiceStartResult>("start");
+        if (!start.Ok)
+        {
+            _voiceError = start.Error ?? "Tidak bisa merekam.";
+            return;
+        }
+        _isRecording = true;
+    }
+
+    private async Task StopAndTranscribeAsync()
+    {
+        _isRecording = false;
+        var recording = await _voice!.InvokeAsync<VoiceRecording?>("stop");
+
+        if (recording is null || string.IsNullOrEmpty(recording.Base64))
+        {
+            _voiceError = "Tidak ada suara yang terekam.";
+            return;
+        }
+
+        _voiceProcessing = true;
+        StateHasChanged();
+
+        var (result, error) = await VoiceApi.TranscribeAsync(recording.Base64, recording.MediaType);
+
+        _voiceProcessing = false;
+        if (error is not null) { _voiceError = error; return; }
+
+        await ShowVoiceResultAsync(result!);
+    }
+
+    /// <summary>Re-parses an edited transcript without asking the cashier to speak again.</summary>
+    private async Task RematchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_voiceTranscript)) return;
+
+        _voiceProcessing = true;
+        var (result, error) = await VoiceApi.MatchAsync(_voiceTranscript);
+        _voiceProcessing = false;
+
+        if (error is not null) { _voiceError = error; return; }
+        await ShowVoiceResultAsync(result!);
+    }
+
+    private async Task ShowVoiceResultAsync(VoiceOrderResult result)
+    {
+        _voiceTranscript = result.Transcript;
+        _voiceLines.Clear();
+
+        foreach (var item in result.Items)
+        {
+            var top = item.Candidates.FirstOrDefault();
+            _voiceLines.Add(new VoiceLine
+            {
+                SpokenName    = item.SpokenName,
+                Unit          = item.Unit,
+                Quantity      = item.Quantity,
+                Candidates    = item.Candidates,
+                IsConfident   = item.IsConfident,
+                SuggestedId   = top?.ProductId,
+                // Only pre-select when the match is strong; a weak guess is worse than a
+                // blank field, because a blank field is obviously unfinished.
+                Product       = item.IsConfident && top is not null
+                                    ? await ResolveProductAsync(top)
+                                    : null,
+            });
+        }
+
+        _voiceDialogOpen = true;
+    }
+
+    /// <summary>
+    /// The matcher returns identity and price only; the cart needs the full product (units and
+    /// color variants). SKU is unique, so this resolves from the same cached endpoint the
+    /// autocomplete uses.
+    /// </summary>
+    private async Task<ProductSearchDto?> ResolveProductAsync(VoiceMatchCandidateDto candidate)
+    {
+        try
+        {
+            var matches = await InventoryApi.SearchProductsAsync(candidate.Sku, 5);
+            return matches.FirstOrDefault(p => p.Id == candidate.ProductId);
+        }
+        catch
+        {
+            return null;   // the cashier can still pick manually
+        }
+    }
+
+    private async Task PickCandidateAsync(VoiceLine line, VoiceMatchCandidateDto candidate)
+        => OnVoiceProductChanged(line, await ResolveProductAsync(candidate));
+
+    private void OnVoiceProductChanged(VoiceLine line, ProductSearchDto? product)
+    {
+        line.Product = product;
+        // A different product than the matcher suggested is exactly the signal worth learning.
+        line.WasCorrected = product is not null && product.Id != line.SuggestedId;
+    }
+
+    private async Task ConfirmVoiceOrderAsync()
+    {
+        foreach (var line in _voiceLines.Where(l => l.Product is not null))
+        {
+            var cartLine = AddOrIncrement(line.Product!);
+
+            // AddOrIncrement contributes exactly 1; shift that to the spoken quantity. Works
+            // whether the line was newly created or already had a quantity from an earlier scan.
+            cartLine.Quantity += line.Quantity - 1;
+
+            if (line.WasCorrected)
+                await VoiceApi.LearnAliasAsync(line.Product!.Id, line.SpokenName);
+        }
+
+        CloseVoiceDialog();
+        await FocusScanAsync();
+    }
+
+    private void CloseVoiceDialog()
+    {
+        _voiceDialogOpen = false;
+        _voiceLines.Clear();
+        _voiceTranscript = "";
+    }
+
     private async Task FocusScanAsync()
     {
         if (_autocompleteRef is null) return;
@@ -695,7 +1008,12 @@ else
     }
 
     // ── Cart mutation ────────────────────────────────────────────────────────
-    private void AddOrIncrement(ProductSearchDto product, ProductVariantSearchDto? variant = null)
+    /// <summary>
+    /// Adds the product, or bumps its existing line by one. Returns the affected line so
+    /// callers that know an explicit quantity (voice order) can adjust it without
+    /// re-implementing the matching rules below.
+    /// </summary>
+    private CartLine AddOrIncrement(ProductSearchDto product, ProductVariantSearchDto? variant = null)
     {
         var variants = product.Variants ?? [];
         // A product with color variants is sold as a specific color — default to the first.
@@ -713,9 +1031,9 @@ else
             l => l.ProductId == product.Id
               && l.VariantId == variant?.VariantId
               && l.UnitName == baseUnit.UnitName);
-        if (existing is not null) { existing.Quantity += 1; return; }
+        if (existing is not null) { existing.Quantity += 1; return existing; }
 
-        _lines.Add(new CartLine
+        var line = new CartLine
         {
             ProductId   = product.Id,
             VariantId   = variant?.VariantId,
@@ -727,7 +1045,9 @@ else
             UnitPrice   = unitPrice,
             Units       = units,
             Variants    = variants,
-        });
+        };
+        _lines.Add(line);
+        return line;
     }
 
     // ── Header / line change handlers ────────────────────────────────────────
@@ -921,6 +1241,14 @@ else
     // ── Dispose ──────────────────────────────────────────────────────────────
     public async ValueTask DisposeAsync()
     {
+        if (_voice is not null)
+        {
+            // Release the microphone even if the cashier navigates away mid-recording,
+            // otherwise the browser keeps showing the recording indicator.
+            try { await _voice.InvokeVoidAsync("cancel"); } catch { /* circuit gone */ }
+            try { await _voice.DisposeAsync(); } catch { /* circuit gone */ }
+        }
+
         if (_scanner is null) return;
         try { await _scanner.DisposeAsync(); }
         catch { /* circuit already torn down */ }
@@ -940,6 +1268,22 @@ else
         public IReadOnlyList<ProductUnitPriceDto> Units { get; init; } = [];
         public IReadOnlyList<ProductVariantSearchDto> Variants { get; init; } = [];
         public decimal Total => Quantity * UnitPrice;
+    }
+
+    /// <summary>One spoken order line awaiting the cashier's confirmation.</summary>
+    private sealed class VoiceLine
+    {
+        public string  SpokenName { get; init; } = "";
+        public string? Unit       { get; init; }
+        public decimal Quantity   { get; set; }
+        public List<VoiceMatchCandidateDto> Candidates { get; init; } = [];
+        public bool    IsConfident { get; init; }
+
+        /// <summary>What the matcher proposed — used to detect a correction worth learning.</summary>
+        public Guid? SuggestedId { get; init; }
+
+        public ProductSearchDto? Product { get; set; }
+        public bool WasCorrected { get; set; }
     }
 
     private sealed record ReceiptSnapshot(

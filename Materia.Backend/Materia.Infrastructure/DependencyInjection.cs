@@ -114,6 +114,13 @@ public static class DependencyInjection
         services.AddScoped<Application.Contracts.Customers.ICustomerRepository, Customers.CustomerRepository>();
         services.AddScoped<Application.Contracts.Customers.ICustomerQueryRepository, Customers.CustomerQueryRepository>();
 
+        // PoS voice order: audio -> transcript (Groq Whisper) -> order lines (DeepSeek)
+        // -> catalog match (local, no network). DeepSeek has no audio API, hence two providers.
+        services.AddHttpClient();
+        services.AddScoped<Application.Contracts.Sales.IAudioTranscriptionService, Sales.GroqWhisperTranscriptionService>();
+        services.AddScoped<Application.Contracts.Sales.IVoiceOrderParser, Sales.DeepSeekVoiceOrderParser>();
+        services.AddScoped<Application.Contracts.Sales.IVoiceProductMatcher, Sales.VoiceProductMatcher>();
+
         // Purchasing OCR
         services.AddScoped<Application.Contracts.Purchasing.IInvoiceOcrService, Purchasing.ClaudeInvoiceOcrService>();
         services.AddScoped<Application.Contracts.Purchasing.IPurchaseInvoiceImageRepository, Purchasing.PurchaseInvoiceImageRepository>();

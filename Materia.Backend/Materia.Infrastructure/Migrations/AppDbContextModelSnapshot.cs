@@ -437,6 +437,10 @@ namespace Materia.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AliasesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("Barcode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");

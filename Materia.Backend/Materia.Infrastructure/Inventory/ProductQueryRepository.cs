@@ -192,7 +192,19 @@ public class ProductQueryRepository(AppDbContext context) : IProductQueryReposit
             p.CreatedBy, p.CreatedAt, p.UpdatedBy, p.UpdatedAt,
             conversions.Select(c => new UnitConversionDto(c.Value, c.ToUnit, c.Factor, c.SalePrice)).ToList(),
             categories,
-            colorVariants);
+            colorVariants,
+            Aliases: ParseAliases(p.AliasesJson));
+    }
+
+    /// <summary>
+    /// Aliases are optional and were backfilled onto existing rows, so tolerate a blank or
+    /// malformed column rather than failing the whole catalog read.
+    /// </summary>
+    private static IReadOnlyList<string> ParseAliases(string? aliasesJson)
+    {
+        if (string.IsNullOrWhiteSpace(aliasesJson)) return [];
+        try { return JsonSerializer.Deserialize<string[]>(aliasesJson) ?? []; }
+        catch (JsonException) { return []; }
     }
 
     private static ColorVariantDto ToVariantDto(ProductVariantReadModel v, decimal productSalePrice)

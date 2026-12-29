@@ -356,4 +356,96 @@ public class ProductTests
 
         restored.UnitConversions.Single(c => c.ToUnit.Value == "dus").SalePrice.Should().Be(250_000m);
     }
+
+    // ── Aliases (voice order) ─────────────────────────────────────────────────
+
+    [Fact]
+    public void LearnAlias_WithNewPhrase_RaisesProductAliasLearned()
+    {
+        var product = Product.Create("Semen Tiga Roda 50kg", null, new UnitName("sak"), "user-1");
+        product.ClearDomainEvents();
+
+        product.LearnAlias("Semen Tiga Roda", "kasir-1");
+
+        var evt = product.DomainEvents.Should().ContainSingle()
+            .Which.Should().BeOfType<ProductAliasLearned>().Subject;
+
+        evt.Phrase.Should().Be("semen tiga roda");
+        evt.LearnedBy.Should().Be("kasir-1");
+        product.Aliases.Should().ContainSingle().Which.Should().Be("semen tiga roda");
+    }
+
+    [Theory]
+    [InlineData("  Semen   Tiga  Roda  ")]
+    [InlineData("SEMEN TIGA RODA")]
+    public void LearnAlias_NormalizesCasingAndWhitespace(string phrase)
+    {
+        var product = Product.Create("Semen Tiga Roda 50kg", null, new UnitName("sak"), "user-1");
+        product.ClearDomainEvents();
+
+        product.LearnAlias(phrase, "kasir-1");
+
+        product.Aliases.Should().ContainSingle().Which.Should().Be("semen tiga roda");
+    }
+
+    [Fact]
+    public void LearnAlias_WithExistingPhrase_IsIdempotent()
+    {
+        var product = Product.Create("Semen Tiga Roda 50kg", null, new UnitName("sak"), "user-1");
+        product.LearnAlias("semen tiga roda", "kasir-1");
+        product.ClearDomainEvents();
+
+        product.LearnAlias("SEMEN TIGA RODA", "kasir-2");
+
+        product.DomainEvents.Should().BeEmpty();
+        product.Aliases.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void LearnAlias_MatchingProductName_IsIgnored()
+    {
+        // The name already matches exactly, so an alias would add nothing.
+        var product = Product.Create("Semen Tiga Roda 50kg", null, new UnitName("sak"), "user-1");
+        product.ClearDomainEvents();
+
+        product.LearnAlias("semen tiga roda 50kg", "kasir-1");
+
+        product.DomainEvents.Should().BeEmpty();
+        product.Aliases.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void LearnAlias_WithBlankPhrase_ThrowsDomainException(string phrase)
+    {
+        var product = Product.Create("Semen", null, new UnitName("sak"), "user-1");
+
+        Action act = () => product.LearnAlias(phrase, "kasir-1");
+
+        act.Should().Throw<DomainException>().WithMessage("*alias*");
+    }
+
+    [Fact]
+    public void LearnAlias_OnInactiveProduct_ThrowsDomainException()
+    {
+        var product = Product.Create("Semen", null, new UnitName("sak"), "user-1");
+        product.Deactivate("user-1");
+
+        Action act = () => product.LearnAlias("semen", "kasir-1");
+
+        act.Should().Throw<DomainException>().WithMessage("*inactive*");
+    }
+
+    [Fact]
+    public void Reconstitute_RestoresAliases()
+    {
+        var original = Product.Create("Semen Tiga Roda 50kg", null, new UnitName("sak"), "user-1");
+        original.LearnAlias("semen tiga roda", "kasir-1");
+        original.LearnAlias("semen tr", "kasir-1");
+
+        var restored = Product.Reconstitute(original.DomainEvents.ToList());
+
+        restored.Aliases.Should().BeEquivalentTo(["semen tiga roda", "semen tr"]);
+    }
 }

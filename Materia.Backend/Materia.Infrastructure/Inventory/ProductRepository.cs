@@ -91,6 +91,7 @@ public class ProductRepository(AppDbContext context, IProductSearchCache searchC
             product.UnitConversions.Select(c => new { c.FromUnit.Value, toUnit = c.ToUnit.Value, c.Factor, salePrice = c.SalePrice }));
         projection.CategoryIdsJson = JsonSerializer.Serialize(
             product.CategoryIds.Select(id => id.Value));
+        projection.AliasesJson = JsonSerializer.Serialize(product.Aliases);
 
         await SyncColorVariantsAsync(product, ct);
 
@@ -104,6 +105,7 @@ public class ProductRepository(AppDbContext context, IProductSearchCache searchC
                 ProductBarcodeChanged e => e.ChangedBy,
                 ProductDeactivated e => e.DeactivatedBy,
                 ProductActivated e => e.ActivatedBy,
+                ProductAliasLearned e => e.LearnedBy,
                 ProductCategoryAssigned e => e.UpdatedBy,
                 ProductCategoryRemoved e => e.UpdatedBy,
                 ProductUnitConversionAdded e => e.UpdatedBy,
