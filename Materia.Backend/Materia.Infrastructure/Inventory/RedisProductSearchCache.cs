@@ -33,6 +33,7 @@ public class RedisProductSearchCache(
             .Where(p => p.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
                      || p.Sku.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
                      || (p.Barcode is not null && p.Barcode.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+                     || (p.Aliases ?? []).Any(a => a.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
                      || (p.Variants ?? []).Any(v =>
                             v.ColorName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
                          || (v.Barcode is not null && v.Barcode.Contains(trimmed, StringComparison.OrdinalIgnoreCase))))
@@ -105,7 +106,7 @@ public class RedisProductSearchCache(
         return paged.Items
             .Select(p => new ProductSearchResult(
                 p.Id, p.Name, Sku(p.Id), p.BaseUnit, p.SalePrice, p.Barcode,
-                BuildUnits(p), BuildVariants(p)))
+                BuildUnits(p), BuildVariants(p), p.Aliases ?? []))
             .ToList();
     }
 

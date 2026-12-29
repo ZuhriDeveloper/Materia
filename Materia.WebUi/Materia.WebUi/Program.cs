@@ -67,6 +67,12 @@ builder.Services.AddHttpClient<SaleApiClient>(client =>
     client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();
 
+// Transcription plus LLM parsing is slower than a normal API call — the default 100s
+// timeout is fine, but the recording itself is capped client-side at 30s.
+builder.Services.AddHttpClient<VoiceOrderApiClient>(client =>
+    client.BaseAddress = new Uri(apiBaseUrl))
+    .AddHttpMessageHandler<BearerTokenHandler>();
+
 builder.Services.AddHttpClient<SupplierApiClient>(client =>
     client.BaseAddress = new Uri(apiBaseUrl))
     .AddHttpMessageHandler<BearerTokenHandler>();

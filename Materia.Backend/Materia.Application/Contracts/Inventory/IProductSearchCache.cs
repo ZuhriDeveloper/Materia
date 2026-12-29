@@ -21,7 +21,9 @@ public record ProductSearchResult(
     decimal SalePrice,
     string? Barcode,
     IReadOnlyList<ProductUnitPrice> Units,
-    IReadOnlyList<ProductVariantSearch>? Variants = null);
+    IReadOnlyList<ProductVariantSearch>? Variants = null,
+    /// <summary>Normalized spoken phrases learned from PoS voice-order corrections.</summary>
+    IReadOnlyList<string>? Aliases = null);
 
 /// <summary>A sellable unit for a product and its price (base unit + each conversion unit).</summary>
 public record ProductUnitPrice(string UnitName, decimal SalePrice);

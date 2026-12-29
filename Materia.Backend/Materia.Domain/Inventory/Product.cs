@@ -15,10 +15,14 @@ public class Product : AggregateRoot<ProductId>
     private readonly List<CategoryId> _categoryIds = [];
     private readonly List<UnitConversion> _unitConversions = [];
     private readonly List<ColorVariant> _colorVariants = [];
+    private readonly List<string> _aliases = [];
 
     public IReadOnlyList<CategoryId> CategoryIds => _categoryIds.AsReadOnly();
     public IReadOnlyList<UnitConversion> UnitConversions => _unitConversions.AsReadOnly();
     public IReadOnlyList<ColorVariant> ColorVariants => _colorVariants.AsReadOnly();
+
+    /// <summary>Normalized spoken phrases that resolve to this product (PoS voice order).</summary>
+    public IReadOnlyList<string> Aliases => _aliases.AsReadOnly();
 
     // Required for Reconstitute
     private Product() { }
@@ -147,6 +151,27 @@ public class Product : AggregateRoot<ProductId>
         Raise(new ProductUnitConversionRemoved(Id, toUnit.Value, updatedBy, DateTime.UtcNow));
     }
 
+    // ── Aliases ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Records a spoken phrase the cashier confirmed as referring to this product, so the
+    /// voice-order matcher resolves it exactly next time. Idempotent, and a no-op when the
+    /// phrase already equals the product name (matching handles that without an alias).
+    /// </summary>
+    public void LearnAlias(string phrase, string learnedBy)
+    {
+        if (!IsActive)
+            throw new DomainException("Cannot learn an alias for an inactive product.");
+        if (string.IsNullOrWhiteSpace(phrase))
+            throw new DomainException("Product alias cannot be empty.");
+
+        var normalized = NormalizeAlias(phrase);
+        if (normalized == NormalizeAlias(Name)) return;  // adds nothing over the name itself
+        if (_aliases.Contains(normalized)) return;       // idempotent
+
+        Raise(new ProductAliasLearned(Id, normalized, learnedBy, DateTime.UtcNow));
+    }
+
     // ── Color Variants ────────────────────────────────────────────────────────
 
     public VariantId AddColorVariant(
@@ -269,6 +294,10 @@ public class Product : AggregateRoot<ProductId>
                 _unitConversions.RemoveAll(c => c.ToUnit.Value == e.ToUnit);
                 break;
 
+            case ProductAliasLearned e:
+                _aliases.Add(e.Phrase);
+                break;
+
             case ProductColorVariantAdded e:
                 _colorVariants.Add(new ColorVariant(
                     e.VariantId, new Color(e.ColorName, e.ColorCode), e.Barcode, e.PriceOverride));
@@ -297,6 +326,12 @@ public class Product : AggregateRoot<ProductId>
 
     private static string? NormalizeBarcode(string? barcode)
         => string.IsNullOrWhiteSpace(barcode) ? null : barcode.Trim();
+
+    /// <summary>Lowercases and collapses whitespace so spoken variants compare equal.</summary>
+    private static string NormalizeAlias(string phrase)
+        => string.Join(' ', phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries
+                                            | StringSplitOptions.TrimEntries))
+                 .ToLowerInvariant();
 
     private ColorVariant FindVariant(VariantId variantId)
         => _colorVariants.FirstOrDefault(v => v.Id == variantId)

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Materia",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "Materia.AppHost"],
+      "port": 15500
+    },
+    {
+      "name": "Materia-opening-receivable",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "../Materia-opening-receivable/Materia.AppHost"],
+      "port": 5115
+    }
+  ]
+}
