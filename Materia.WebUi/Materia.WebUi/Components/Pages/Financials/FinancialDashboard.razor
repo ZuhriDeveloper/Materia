@@ -501,10 +501,10 @@
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
     // ── Handlers ─────────────────────────────────────────────────────────────
-    private void ApplyPreset(DateTime from, DateTime to)
+    private Task ApplyPreset(DateTime from, DateTime to)
     {
         _dateRange = new MudBlazor.DateRange(from, to);
-        _ = LoadAsync();
+        return LoadAsync();
     }
 
     private async Task LoadAsync()

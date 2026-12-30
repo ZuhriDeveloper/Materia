@@ -1,7 +1,9 @@
+using Materia.Application.Common;
 using Materia.Application.Contracts.Financials;
 
 namespace Materia.Application.Financials.Queries;
 
+/// <summary>The period is inclusive; callers send the instants their calendar days start and end.</summary>
 public sealed record GetCashFlowQuery(DateTime From, DateTime To);
 
 public sealed class GetCashFlowQueryHandler(IFinancialQueryRepository repository)
@@ -12,9 +14,6 @@ public sealed class GetCashFlowQueryHandler(IFinancialQueryRepository repository
         if (query.From > query.To)
             throw new ArgumentException("From date must not be after To date.", nameof(query));
 
-        var from = query.From.Date;
-        var to   = query.To.Date.AddDays(1).AddTicks(-1);
-
-        return repository.GetCashFlowAsync(from, to, ct);
+        return repository.GetCashFlowAsync(query.From.AsUtc(), query.To.AsUtc(), ct);
     }
 }

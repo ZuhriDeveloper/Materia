@@ -1,3 +1,4 @@
+using Materia.Application.Common;
 using Materia.Application.Contracts.Customers;
 using Materia.Application.Contracts.Inventory;
 using Materia.Application.Contracts.Sales;
@@ -138,7 +139,8 @@ public class SaleService(
         SaleStatus? status = null, DateTime? from = null, DateTime? to = null,
         string? customerName = null, SaleType? saleType = null, string? referenceNo = null,
         CancellationToken ct = default)
-        => saleQueryRepository.GetPagedAsync(page, pageSize, status, from, to, customerName, saleType, referenceNo, ct);
+        => saleQueryRepository.GetPagedAsync(
+            page, pageSize, status, from?.AsUtc(), to?.AsUtc(), customerName, saleType, referenceNo, ct);
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

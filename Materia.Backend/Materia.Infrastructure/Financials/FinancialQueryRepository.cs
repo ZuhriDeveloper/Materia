@@ -2,6 +2,7 @@ using System.Text.Json;
 using Materia.Application.Contracts.Financials;
 using Materia.Domain.Sales;
 using Materia.Infrastructure.Persistence;
+using Materia.Infrastructure.Persistence.Projections;
 using Microsoft.EntityFrameworkCore;
 
 namespace Materia.Infrastructure.Financials;
@@ -106,7 +107,7 @@ public sealed class FinancialQueryRepository(AppDbContext context) : IFinancialQ
             {
                 s.ReferenceNo, s.CustomerName,
                 EffectiveDate = s.PaidAt ?? s.CreatedAt,
-                Amount        = s.PaidAmount ?? s.GrandTotal,
+                s.PaidAmount, s.Change, s.GrandTotal,
             })
             .ToListAsync(ct);
 
@@ -125,7 +126,7 @@ public sealed class FinancialQueryRepository(AppDbContext context) : IFinancialQ
                 $"Penerimaan Penjualan — {s.CustomerName}",
                 s.EffectiveDate,
                 s.ReferenceNo,
-                s.Amount,
+                SaleReadModel.CashReceived(s.PaidAmount, s.Change, s.GrandTotal),
                 "Penjualan"))
             .ToList();
 
