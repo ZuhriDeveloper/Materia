@@ -15,6 +15,7 @@
     <ProjectReference Include="..\Materia.Backend\Materia.Domain\Materia.Domain.csproj" />
     <ProjectReference Include="..\Materia.Backend\Materia.Application\Materia.Application.csproj" />
     <ProjectReference Include="..\Materia.Backend\Materia.WebApi\Materia.WebApi.csproj" />
+    <ProjectReference Include="..\Materia.WebUi\Materia.WebUi\Materia.WebUi.csproj" />
   </ItemGroup>
 
   <ItemGroup>

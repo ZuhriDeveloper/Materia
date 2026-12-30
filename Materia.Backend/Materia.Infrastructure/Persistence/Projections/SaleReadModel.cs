@@ -31,4 +31,11 @@ public class SaleReadModel
     public DateTime?      PaidAt        { get; set; }
 
     public List<SaleItemReadModel> Items { get; set; } = [];
+
+    /// <summary>
+    /// Money that stayed in the drawer. The paid amount is what the customer handed over, so
+    /// the change given back is taken off. Sales without payment details count their total.
+    /// </summary>
+    public static decimal CashReceived(decimal? paidAmount, decimal? change, decimal grandTotal)
+        => paidAmount is { } paid ? paid - (change ?? 0m) : grandTotal;
 }

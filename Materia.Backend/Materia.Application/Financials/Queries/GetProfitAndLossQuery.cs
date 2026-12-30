@@ -1,7 +1,9 @@
+using Materia.Application.Common;
 using Materia.Application.Contracts.Financials;
 
 namespace Materia.Application.Financials.Queries;
 
+/// <summary>The period is inclusive; callers send the instants their calendar days start and end.</summary>
 public sealed record GetProfitAndLossQuery(DateTime From, DateTime To);
 
 public sealed class GetProfitAndLossQueryHandler(IFinancialQueryRepository repository)
@@ -12,10 +14,6 @@ public sealed class GetProfitAndLossQueryHandler(IFinancialQueryRepository repos
         if (query.From > query.To)
             throw new ArgumentException("From date must not be after To date.", nameof(query));
 
-        // Normalise to full calendar days
-        var from = query.From.Date;
-        var to   = query.To.Date.AddDays(1).AddTicks(-1);
-
-        return repository.GetProfitAndLossAsync(from, to, ct);
+        return repository.GetProfitAndLossAsync(query.From.AsUtc(), query.To.AsUtc(), ct);
     }
 }

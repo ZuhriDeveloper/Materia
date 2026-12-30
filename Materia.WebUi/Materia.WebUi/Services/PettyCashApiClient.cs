@@ -11,8 +11,8 @@ public class PettyCashApiClient(HttpClient http)
         CancellationToken ct = default)
     {
         var url = $"api/pettycash?page={page}&pageSize={pageSize}";
-        if (from.HasValue)     url += $"&from={from.Value:yyyy-MM-dd}";
-        if (to.HasValue)       url += $"&to={to.Value:yyyy-MM-dd}";
+        if (from.HasValue)     url += $"&from={DateQuery.StartOfDay(from.Value)}";
+        if (to.HasValue)       url += $"&to={DateQuery.EndOfDay(to.Value)}";
         if (category.HasValue) url += $"&category={(int)category.Value}";
         return http.GetFromJsonAsync<PagedPettyCashResult>(url, ct);
     }

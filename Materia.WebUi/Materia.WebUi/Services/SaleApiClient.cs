@@ -19,8 +19,8 @@ public class SaleApiClient(HttpClient http)
         if (!string.IsNullOrEmpty(customerName)) url += $"&customerName={Uri.EscapeDataString(customerName)}";
         if (!string.IsNullOrEmpty(saleType))     url += $"&saleType={saleType}";
         if (!string.IsNullOrEmpty(referenceNo))  url += $"&referenceNo={Uri.EscapeDataString(referenceNo)}";
-        if (from.HasValue) url += $"&from={from.Value:O}";
-        if (to.HasValue)   url += $"&to={to.Value:O}";
+        if (from.HasValue) url += $"&from={DateQuery.StartOfDay(from.Value)}";
+        if (to.HasValue)   url += $"&to={DateQuery.EndOfDay(to.Value)}";
         return http.GetFromJsonAsync<PagedSalesDto>(url, ct);
     }
 

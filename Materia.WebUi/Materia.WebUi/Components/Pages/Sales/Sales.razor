@@ -218,7 +218,7 @@ else
             saleType:     string.IsNullOrEmpty(_typeFilter)     ? null : _typeFilter,
             referenceNo:  string.IsNullOrEmpty(_referenceNoFilter) ? null : _referenceNoFilter,
             from: _fromFilter,
-            to:   _toFilter.HasValue ? _toFilter.Value.AddDays(1).AddSeconds(-1) : null);
+            to:   _toFilter);
 
     private async Task ResetAndLoad()
     {
