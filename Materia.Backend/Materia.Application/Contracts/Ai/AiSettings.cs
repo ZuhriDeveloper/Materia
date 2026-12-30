@@ -1,8 +1,16 @@
 namespace Materia.Application.Contracts.Ai;
 
-/// <summary>The <c>Ai</c> configuration section: what provider calls are estimated to cost.</summary>
+/// <summary>The <c>Ai</c> configuration section: which model to call and what calls are estimated to cost.</summary>
 public record AiSettings
 {
+    public const string DefaultInvoiceScanModel = "claude-sonnet-4-6";
+
+    /// <summary>
+    /// Claude model that reads invoices; it needs an entry in <see cref="Prices"/>. Development uses
+    /// a cheaper one. Must accept having thinking turned off, which Sonnet and Opus 5.5 and later do not.
+    /// </summary>
+    public string InvoiceScanModel { get; init; } = DefaultInvoiceScanModel;
+
     /// <summary>Zero or below means not configured; rupiah costs are then recorded as 0.</summary>
     public decimal UsdToIdr { get; init; }
 

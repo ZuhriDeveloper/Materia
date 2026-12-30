@@ -13,10 +13,9 @@ public class ClaudeInvoiceOcrService(
     IHttpClientFactory httpClientFactory,
     IAiCredentialProvider credentials,
     IAiUsageRecorder usageRecorder,
+    AiSettings settings,
     ILogger<ClaudeInvoiceOcrService> logger) : IInvoiceOcrService
 {
-    private const string ModelName = "claude-sonnet-4-6";
-
     /// <summary>
     /// Covers the SDK's retries too. As long as the web admin waits for a reply, so nothing slower
     /// would be seen anyway; the SDK's own default is ten minutes per attempt.
@@ -61,8 +60,10 @@ public class ClaudeInvoiceOcrService(
 
         var messageParams = new MessageCreateParams
         {
-            Model = ModelName,
+            Model = settings.InvoiceScanModel,
             MaxTokens = 1024,
+            // Newer models think by default, and that counts towards MaxTokens.
+            Thinking = new ThinkingConfigDisabled(),
             System = SystemPrompt,
             Messages =
             [
@@ -79,7 +80,7 @@ public class ClaudeInvoiceOcrService(
         };
 
         var usage = new AiUsageEntry(
-            AiFeature.InvoiceScan, AiProvider.Anthropic, ModelName, AiOutcome.Unknown);
+            AiFeature.InvoiceScan, AiProvider.Anthropic, settings.InvoiceScanModel, AiOutcome.Unknown);
 
         // Nothing has been sent yet, so there is nothing to record.
         ct.ThrowIfCancellationRequested();

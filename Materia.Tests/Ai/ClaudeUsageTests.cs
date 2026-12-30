@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Anthropic.Exceptions;
 using FluentAssertions;
 using Materia.Application.Contracts.Ai;
@@ -36,6 +37,38 @@ public class ClaudeUsageTests
         row.CostUsd.Should().Be(0.006m);
         host.Providers.Requests.Single().Body.Should().Contain("claude-sonnet-4-6");
     }
+
+    [Fact]
+    public async Task Scan_WithAnotherModelConfigured_SendsRecordsAndPricesThatModel()
+    {
+        using var host = new AiTestHost(
+            settings: AiTestHost.Prices() with { InvoiceScanModel = "claude-haiku-5-5" });
+        host.Providers.Reply(FakeProviders.Anthropic, ProviderReplies.Claude());
+
+        await Scan(host);
+
+        SentToClaude(host).GetProperty("model").GetString().Should().Be("claude-haiku-5-5");
+        var row = host.Rows.Should().ContainSingle().Subject;
+        row.Model.Should().Be("claude-haiku-5-5");
+        row.CostUsd.Should().Be(0.0002m);
+    }
+
+    /// <summary>Haiku 5.5 thinks unless told not to, which would use up the short output limit.</summary>
+    [Theory]
+    [InlineData("claude-sonnet-4-6")]
+    [InlineData("claude-haiku-5-5")]
+    public async Task Scan_TurnsThinkingOff(string model)
+    {
+        using var host = new AiTestHost(settings: AiTestHost.Prices() with { InvoiceScanModel = model });
+        host.Providers.Reply(FakeProviders.Anthropic, ProviderReplies.Claude());
+
+        await Scan(host);
+
+        SentToClaude(host).GetProperty("thinking").GetProperty("type").GetString().Should().Be("disabled");
+    }
+
+    private static JsonElement SentToClaude(AiTestHost host)
+        => JsonDocument.Parse(host.Providers.Requests.Single().Body).RootElement;
 
     [Fact]
     public async Task Scan_ReplyContentThatIsNotJson_IsStillRecordedAtFullCost()

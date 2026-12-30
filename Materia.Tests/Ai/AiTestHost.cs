@@ -120,6 +120,7 @@ internal sealed class AiTestHost : IDisposable
                     OutputPerMillion = deepSeekOutput,
                 },
                 ["claude-sonnet-4-6"] = new() { InputPerMillion = 3m, OutputPerMillion = 15m },
+                ["claude-haiku-5-5"] = new() { InputPerMillion = 0.10m, OutputPerMillion = 0.50m },
             },
         };
 

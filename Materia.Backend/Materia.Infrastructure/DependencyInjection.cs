@@ -177,8 +177,13 @@ public static class DependencyInjection
     /// </summary>
     private static AiSettings ReadAiSettings(IConfigurationSection section)
     {
+        var invoiceScanModel = section[nameof(AiSettings.InvoiceScanModel)];
+
         return new AiSettings
         {
+            InvoiceScanModel = string.IsNullOrWhiteSpace(invoiceScanModel)
+                ? AiSettings.DefaultInvoiceScanModel
+                : invoiceScanModel,
             UsdToIdr = ReadDecimal(nameof(AiSettings.UsdToIdr)),
             PriceMultiplier = ReadDecimal(nameof(AiSettings.PriceMultiplier)),
             Prices = section.GetSection(nameof(AiSettings.Prices))

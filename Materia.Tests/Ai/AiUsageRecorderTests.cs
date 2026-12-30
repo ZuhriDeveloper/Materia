@@ -259,6 +259,43 @@ public class AiUsageRecorderTests
     }
 
     [Theory]
+    [InlineData("Production", "claude-sonnet-4-6")]
+    [InlineData("Development", "claude-haiku-5-5")]
+    public void ShippedConfiguration_PicksAPricedInvoiceScanModelPerEnvironment(string environment, string model)
+    {
+        var webApi = Path.Combine(RepositoryRoot(), "Materia.Backend", "Materia.WebApi");
+        var settings = BindAiSettings(new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(webApi, "appsettings.json"))
+            .AddJsonFile(Path.Combine(webApi, $"appsettings.{environment}.json"), optional: true)
+            .Build());
+
+        settings.InvoiceScanModel.Should().Be(model);
+        settings.Prices.Should().ContainKey(model);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void AddInfrastructure_WithoutAnInvoiceScanModel_UsesSonnet(string? model)
+    {
+        var settings = BindAiSettings(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Ai:InvoiceScanModel"] = model })
+            .Build());
+
+        settings.InvoiceScanModel.Should().Be("claude-sonnet-4-6");
+    }
+
+    private static AiSettings BindAiSettings(IConfiguration configuration)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(configuration);
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<AiSettings>();
+    }
+
+    [Theory]
     [InlineData(null, 1)]
     [InlineData("", 1)]      // what an unset variable in the compose file becomes
     [InlineData("1,5", 1)]   // Indonesian decimal comma
