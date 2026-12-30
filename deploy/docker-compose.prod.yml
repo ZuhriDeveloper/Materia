@@ -61,6 +61,13 @@ services:
       WebUi__BaseUrl: https://${APP_DOMAIN}
       # ── Voyage AI (embeddings for semantic product search) ──────────────
       Voyage__ApiKey: ${VOYAGE_API_KEY}
+      # ── AI providers (voice orders, invoice scans) and usage pricing ─────
+      # Values live in .env, never in this file. A blank key turns that feature off; a blank
+      # multiplier records AI usage at cost. Use a decimal point, not a comma.
+      Groq__ApiKey: ${GROQ_API_KEY}
+      DeepSeek__ApiKey: ${DEEPSEEK_API_KEY}
+      Anthropic__ApiKey: ${ANTHROPIC_API_KEY}
+      Ai__PriceMultiplier: ${AI_PRICE_MULTIPLIER}
       # ── Email (Brevo SMTP) ──────────────────────────────────────────────
       # FromAddress must be a sender/domain you've verified in Brevo, or mail
       # is rejected. Secrets (login/key) live in .env, never in this file.
