@@ -1,8 +1,11 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Materia.Application.Contracts.Ai;
 using Materia.Application.Contracts.Sales;
-using Microsoft.Extensions.Configuration;
+using Materia.Infrastructure.Ai;
+using Microsoft.Extensions.Logging;
 
 namespace Materia.Infrastructure.Sales;
 
@@ -17,7 +20,9 @@ namespace Materia.Infrastructure.Sales;
 /// </summary>
 public class DeepSeekVoiceOrderParser(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration) : IVoiceOrderParser
+    IAiCredentialProvider credentials,
+    IAiUsageRecorder usageRecorder,
+    ILogger<DeepSeekVoiceOrderParser> logger) : IVoiceOrderParser
 {
     private const string Endpoint = "https://api.deepseek.com/chat/completions";
     private const string Model = "deepseek-v4-flash";
@@ -48,9 +53,7 @@ public class DeepSeekVoiceOrderParser(
     {
         if (string.IsNullOrWhiteSpace(transcript)) return [];
 
-        var apiKey = configuration["DeepSeek:ApiKey"];
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("DeepSeek:ApiKey is not configured.");
+        var apiKey = credentials.GetApiKey(AiProvider.DeepSeek);
 
         var payload = new
         {
@@ -70,16 +73,67 @@ public class DeepSeekVoiceOrderParser(
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
         var http = httpClientFactory.CreateClient(nameof(DeepSeekVoiceOrderParser));
-        using var response = await http.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var usage = new AiUsageEntry(AiFeature.VoiceParsing, AiProvider.DeepSeek, Model, AiOutcome.Unknown);
+        var (status, body) = await http.SendMeteredAsync(request, usageRecorder, usage, ct);
 
-        if (!response.IsSuccessStatusCode)
+        if (status is < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices)
+        {
+            await usageRecorder.RecordAsync(usage with { Outcome = AiOutcome.Failed });
             throw new InvalidOperationException(
-                $"Voice order parsing failed ({(int)response.StatusCode}). "
+                $"Voice order parsing failed ({(int)status}). "
                 + (body.Length <= 300 ? body : body[..300]));
+        }
+
+        // Recorded before the content is read: a reply we cannot use is still billed.
+        await usageRecorder.RecordAsync(WithTokens(usage, body));
+        ct.ThrowIfCancellationRequested();
 
         return ParseItems(ExtractContent(body));
     }
+
+    /// <summary>Adds the reply's token counts; without usable ones the outcome stays Unknown.</summary>
+    private AiUsageEntry WithTokens(AiUsageEntry usage, string responseBody)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(responseBody);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("usage", out var tokens)
+                && tokens.ValueKind == JsonValueKind.Object)
+            {
+                var cached = ReadTokens(tokens, "prompt_cache_hit_tokens") ?? 0;
+                // Without the cache fields the whole prompt is priced as uncached.
+                var uncached = ReadTokens(tokens, "prompt_cache_miss_tokens")
+                               ?? ReadTokens(tokens, "prompt_tokens") - cached;
+                var output = ReadTokens(tokens, "completion_tokens");
+
+                if (uncached >= 0 && output is not null)
+                    return usage with
+                    {
+                        Outcome = AiOutcome.Succeeded,
+                        InputTokens = uncached,
+                        CachedInputTokens = cached,
+                        OutputTokens = output,
+                    };
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON, so there are no counts to read; reported below.
+        }
+
+        logger.LogWarning("DeepSeek reply carried no usable token usage; the call is recorded with unknown cost.");
+        return usage;
+    }
+
+    /// <summary>A negative count is as unusable as a missing one: it would lower the store's total.</summary>
+    private static int? ReadTokens(JsonElement usage, string property)
+        => usage.TryGetProperty(property, out var value)
+           && value.ValueKind == JsonValueKind.Number
+           && value.TryGetInt32(out var tokens)
+           && tokens >= 0
+            ? tokens
+            : null;
 
     /// <summary>Pulls the assistant message out of the OpenAI-compatible envelope.</summary>
     private static string ExtractContent(string responseBody)

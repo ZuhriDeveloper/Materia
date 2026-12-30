@@ -36,6 +36,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentStore 
     public DbSet<PurchaseOrderReadModel> PurchaseOrderReadModels => Set<PurchaseOrderReadModel>();
     public DbSet<PurchaseInvoiceImage> PurchaseInvoiceImages => Set<PurchaseInvoiceImage>();
     public DbSet<StoreLogo> StoreLogos => Set<StoreLogo>();
+    public DbSet<AiUsageRecord> AiUsageRecords => Set<AiUsageRecord>();
     public DbSet<PettyCashExpenseReadModel> PettyCashExpenseReadModels => Set<PettyCashExpenseReadModel>();
     public DbSet<ChangeFundDepositReadModel> ChangeFundDepositReadModels => Set<ChangeFundDepositReadModel>();
     public DbSet<ChangeFundWithdrawalReadModel> ChangeFundWithdrawalReadModels => Set<ChangeFundWithdrawalReadModel>();
@@ -78,6 +79,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentStore 
             e.Property(x => x.UploadedBy).HasMaxLength(100).IsRequired();
             // Unique: one logo per store (enforced by DB, not just the replace-on-upload logic)
             e.HasIndex(x => x.StoreId).IsUnique();
+        });
+
+        // ── AI usage (plain append-only metering table — NOT event-sourced) ─────
+        builder.Entity<AiUsageRecord>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Feature).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Provider).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Model).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.AudioSeconds).HasColumnType("numeric(10,2)");
+            e.Property(x => x.CostUsd).HasColumnType("numeric(18,8)");
+            e.Property(x => x.CostIdr).HasColumnType("numeric(18,4)");
+            e.Property(x => x.PriceIdr).HasColumnType("numeric(18,4)");
+            e.HasIndex(x => new { x.StoreId, x.OccurredAt });
         });
 
         builder.Entity<ProductReadModel>(e =>
@@ -290,5 +306,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentStore 
         builder.Entity<PettyCashExpenseReadModel>().HasQueryFilter(x => CurrentStoreId == null || x.StoreId == CurrentStoreId);
         builder.Entity<ChangeFundDepositReadModel>().HasQueryFilter(x => CurrentStoreId == null || x.StoreId == CurrentStoreId);
         builder.Entity<ChangeFundWithdrawalReadModel>().HasQueryFilter(x => CurrentStoreId == null || x.StoreId == CurrentStoreId);
+        builder.Entity<AiUsageRecord>().HasQueryFilter(x => CurrentStoreId == null || x.StoreId == CurrentStoreId);
     }
 }

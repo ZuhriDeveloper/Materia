@@ -1,6 +1,9 @@
+using System.Globalization;
 using System.Text;
+using Materia.Application.Contracts.Ai;
 using Materia.Application.Contracts.Auth;
 using Materia.Application.Contracts.Inventory;
+using Materia.Infrastructure.Ai;
 using Materia.Infrastructure.Auth;
 using Materia.Infrastructure.Identity;
 using Materia.Infrastructure.Persistence;
@@ -114,6 +117,20 @@ public static class DependencyInjection
         services.AddScoped<Application.Contracts.Customers.ICustomerRepository, Customers.CustomerRepository>();
         services.AddScoped<Application.Contracts.Customers.ICustomerQueryRepository, Customers.CustomerQueryRepository>();
 
+        // AI providers: keys, prices and usage metering. Unconfigured prices or exchange rate
+        // only zero the recorded cost; they never stop the app from starting.
+        var aiSettings = ReadAiSettings(configuration.GetSection("Ai"));
+        services.AddSingleton(provider =>
+        {
+            // A singleton factory runs once, so this warns on first use rather than on every call.
+            if (aiSettings.PriceMultiplier <= 0m)
+                provider.GetRequiredService<ILogger<AiSettings>>().LogWarning(
+                    "Ai:PriceMultiplier is missing or invalid; AI usage is priced at cost.");
+            return aiSettings;
+        });
+        services.AddScoped<IAiCredentialProvider, AiCredentialProvider>();
+        services.AddScoped<IAiUsageRecorder, AiUsageRecorder>();
+
         // PoS voice order: audio -> transcript (Groq Whisper) -> order lines (DeepSeek)
         // -> catalog match (local, no network). DeepSeek has no audio API, hence two providers.
         services.AddHttpClient();
@@ -152,5 +169,25 @@ public static class DependencyInjection
         services.AddScoped<Application.Contracts.Purchasing.IPurchaseOrderProductQueryService, Purchasing.PurchaseOrderProductQueryService>();
 
         return services;
+    }
+
+    /// <summary>
+    /// The two amounts set per deployment are parsed leniently: the configuration binder throws on
+    /// a blank or malformed number, which would keep the whole app from starting.
+    /// </summary>
+    private static AiSettings ReadAiSettings(IConfigurationSection section)
+    {
+        return new AiSettings
+        {
+            UsdToIdr = ReadDecimal(nameof(AiSettings.UsdToIdr)),
+            PriceMultiplier = ReadDecimal(nameof(AiSettings.PriceMultiplier)),
+            Prices = section.GetSection(nameof(AiSettings.Prices))
+                .Get<Dictionary<string, AiModelPrice>>() ?? [],
+        };
+
+        decimal ReadDecimal(string key) =>
+            decimal.TryParse(section[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                ? value
+                : 0m;
     }
 }
