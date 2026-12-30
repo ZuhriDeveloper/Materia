@@ -1,7 +1,11 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Materia.Application.Contracts.Ai;
 using Materia.Application.Contracts.Sales;
-using Microsoft.Extensions.Configuration;
+using Materia.Infrastructure.Ai;
+using Microsoft.Extensions.Logging;
 
 namespace Materia.Infrastructure.Sales;
 
@@ -14,10 +18,18 @@ namespace Materia.Infrastructure.Sales;
 /// </summary>
 public class GroqWhisperTranscriptionService(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration) : IAudioTranscriptionService
+    IAiCredentialProvider credentials,
+    IAiUsageRecorder usageRecorder,
+    ILogger<GroqWhisperTranscriptionService> logger) : IAudioTranscriptionService
 {
     private const string Endpoint = "https://api.groq.com/openai/v1/audio/transcriptions";
     private const string Model = "whisper-large-v3-turbo";
+
+    /// <summary>Assumed length when the reply does not say how long the recording was.</summary>
+    private const decimal FallbackAudioSeconds = 10m;
+
+    /// <summary>A day. Anything longer is a faulty reply, not a cashier's recording.</summary>
+    private const decimal MaxAudioSeconds = 86_400m;
 
     public async Task<string> TranscribeAsync(
         byte[] audio, string mediaType, CancellationToken ct = default)
@@ -25,9 +37,7 @@ public class GroqWhisperTranscriptionService(
         if (audio.Length == 0)
             throw new InvalidOperationException("Audio recording is empty.");
 
-        var apiKey = configuration["Groq:ApiKey"];
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("Groq:ApiKey is not configured.");
+        var apiKey = credentials.GetApiKey(AiProvider.Groq);
 
         var audioPart = new ByteArrayContent(audio);
         audioPart.Headers.ContentType = MediaTypeHeaderValue.Parse(mediaType);
@@ -39,21 +49,82 @@ public class GroqWhisperTranscriptionService(
             // Pinning the language stops Whisper from mis-detecting short Indonesian clips
             // as Malay or English, which wrecks downstream matching.
             { new StringContent("id"), "language" },
-            { new StringContent("json"), "response_format" },
+            // The verbose form also reports the audio duration, which is what Groq bills.
+            { new StringContent("verbose_json"), "response_format" },
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = form };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
         var http = httpClientFactory.CreateClient(nameof(GroqWhisperTranscriptionService));
-        using var response = await http.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var usage = new AiUsageEntry(
+            AiFeature.VoiceTranscription, AiProvider.Groq, Model, AiOutcome.Unknown);
+        var (status, body) = await http.SendMeteredAsync(request, usageRecorder, usage, ct);
 
-        if (!response.IsSuccessStatusCode)
+        if (status is < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices)
+        {
+            await usageRecorder.RecordAsync(usage with { Outcome = AiOutcome.Failed });
             throw new InvalidOperationException(
-                $"Transcription failed ({(int)response.StatusCode}). {Summarize(body)}");
+                $"Transcription failed ({(int)status}). {Summarize(body)}");
+        }
+
+        var audioSeconds = ReadAudioSeconds(body);
+        if (audioSeconds is null)
+            logger.LogWarning(
+                "Groq reply carried no usable duration; the recording is assumed to be {Seconds} seconds long.",
+                FallbackAudioSeconds);
+
+        await usageRecorder.RecordAsync(usage with
+        {
+            Outcome = AiOutcome.Succeeded,
+            AudioSeconds = audioSeconds ?? FallbackAudioSeconds,
+        });
+
+        // The caller may have given up while Groq was working; do not go on to pay for parsing.
+        ct.ThrowIfCancellationRequested();
 
         return ExtractText(body);
+    }
+
+    /// <summary>The clip's <c>duration</c>, else where its last segment ends, else null.</summary>
+    private static decimal? ReadAudioSeconds(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+
+            if (ReadSeconds(root, "duration") is decimal duration) return duration;
+
+            if (root.TryGetProperty("segments", out var segments)
+                && segments.ValueKind == JsonValueKind.Array
+                && segments.GetArrayLength() > 0
+                && ReadSeconds(segments[segments.GetArrayLength() - 1], "end") is decimal end)
+                return end;
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static decimal? ReadSeconds(JsonElement element, string property)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out var value))
+            return null;
+
+        decimal? seconds = value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetDecimal(out var number) => number,
+            JsonValueKind.String when decimal.TryParse(
+                value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            _ => null,
+        };
+
+        return seconds is >= 0m and <= MaxAudioSeconds ? seconds : null;
     }
 
     private static string ExtractText(string json)

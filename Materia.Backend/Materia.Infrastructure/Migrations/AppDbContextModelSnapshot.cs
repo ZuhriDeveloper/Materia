@@ -132,6 +132,73 @@ namespace Materia.Infrastructure.Migrations
                     b.ToTable("StoredEvents");
                 });
 
+            modelBuilder.Entity("Materia.Infrastructure.Persistence.Projections.AiUsageRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("AudioSeconds")
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int?>("CachedInputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("CostIdr")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<string>("Feature")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int?>("InputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("OutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("PriceIdr")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreId", "OccurredAt");
+
+                    b.ToTable("AiUsageRecords");
+                });
+
             modelBuilder.Entity("Materia.Infrastructure.Persistence.Projections.CategoryReadModel", b =>
                 {
                     b.Property<Guid>("Id")

@@ -1,13 +1,28 @@
 using System.Text.Json;
 using Anthropic;
+using Anthropic.Exceptions;
 using Anthropic.Models.Messages;
+using Materia.Application.Contracts.Ai;
 using Materia.Application.Contracts.Purchasing;
-using Microsoft.Extensions.Configuration;
+using Materia.Infrastructure.Ai;
+using Microsoft.Extensions.Logging;
 
 namespace Materia.Infrastructure.Purchasing;
 
-public class ClaudeInvoiceOcrService(IConfiguration configuration) : IInvoiceOcrService
+public class ClaudeInvoiceOcrService(
+    IHttpClientFactory httpClientFactory,
+    IAiCredentialProvider credentials,
+    IAiUsageRecorder usageRecorder,
+    ILogger<ClaudeInvoiceOcrService> logger) : IInvoiceOcrService
 {
+    private const string ModelName = "claude-sonnet-4-6";
+
+    /// <summary>
+    /// Covers the SDK's retries too. As long as the web admin waits for a reply, so nothing slower
+    /// would be seen anyway; the SDK's own default is ten minutes per attempt.
+    /// </summary>
+    private static readonly TimeSpan ResponseTimeout = TimeSpan.FromSeconds(100);
+
     private static readonly string SystemPrompt =
         """
         You are an invoice scanning assistant for a building materials store.
@@ -28,10 +43,13 @@ public class ClaudeInvoiceOcrService(IConfiguration configuration) : IInvoiceOcr
     public async Task<OcrInvoiceScanResult> ScanAsync(
         byte[] imageBytes, string mediaType, CancellationToken ct = default)
     {
-        var apiKey = configuration["Anthropic:ApiKey"]
-            ?? throw new InvalidOperationException("Anthropic:ApiKey is not configured.");
+        var apiKey = credentials.GetApiKey(AiProvider.Anthropic);
 
-        var client = new AnthropicClient().WithOptions(opts => opts with { ApiKey = apiKey });
+        // ResponseTimeout below applies instead, so lift HttpClient's 100 second default as its own client does.
+        var http = httpClientFactory.CreateClient(nameof(ClaudeInvoiceOcrService));
+        http.Timeout = Timeout.InfiniteTimeSpan;
+        var client = new AnthropicClient().WithOptions(
+            opts => opts with { ApiKey = apiKey, HttpClient = http });
 
         var base64Data = Convert.ToBase64String(imageBytes);
 
@@ -43,7 +61,7 @@ public class ClaudeInvoiceOcrService(IConfiguration configuration) : IInvoiceOcr
 
         var messageParams = new MessageCreateParams
         {
-            Model = Model.ClaudeSonnet4_6,
+            Model = ModelName,
             MaxTokens = 1024,
             System = SystemPrompt,
             Messages =
@@ -60,7 +78,33 @@ public class ClaudeInvoiceOcrService(IConfiguration configuration) : IInvoiceOcr
             ],
         };
 
-        var response = await client.Messages.Create(messageParams, ct);
+        var usage = new AiUsageEntry(
+            AiFeature.InvoiceScan, AiProvider.Anthropic, ModelName, AiOutcome.Unknown);
+
+        // Nothing has been sent yet, so there is nothing to record.
+        ct.ThrowIfCancellationRequested();
+
+        // Once sent, the call is billed even if the caller gives up, so it is not tied to their token.
+        using var timeout = new CancellationTokenSource(ResponseTimeout);
+
+        Message response;
+        try
+        {
+            response = await client.Messages.Create(messageParams, timeout.Token);
+        }
+        catch (AnthropicApiException)
+        {
+            await usageRecorder.RecordAsync(usage with { Outcome = AiOutcome.Failed });
+            throw;
+        }
+        catch
+        {
+            await usageRecorder.RecordAsync(usage);
+            throw;
+        }
+
+        await usageRecorder.RecordAsync(WithTokens(usage, response));
+        ct.ThrowIfCancellationRequested();
 
         string text = "{}";
         foreach (var block in response.Content)
@@ -73,6 +117,30 @@ public class ClaudeInvoiceOcrService(IConfiguration configuration) : IInvoiceOcr
         }
 
         return ParseResponse(text);
+    }
+
+    /// <summary>Adds the reply's token counts; without usable ones the outcome stays Unknown.</summary>
+    private AiUsageEntry WithTokens(AiUsageEntry usage, Message response)
+    {
+        try
+        {
+            var input = response.Usage.InputTokens;
+            var output = response.Usage.OutputTokens;
+            if (input is >= 0 and <= int.MaxValue && output is >= 0 and <= int.MaxValue)
+                return usage with
+                {
+                    Outcome = AiOutcome.Succeeded,
+                    InputTokens = (int)input,
+                    OutputTokens = (int)output,
+                };
+        }
+        catch (AnthropicInvalidDataException)
+        {
+            // The reply has no usage to read; reported below.
+        }
+
+        logger.LogWarning("Claude reply carried no usable token usage; the call is recorded with unknown cost.");
+        return usage;
     }
 
     private static OcrInvoiceScanResult ParseResponse(string json)
