@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Materia.Application.Contracts.Inventory;
+using Materia.Application.Contracts.Stores;
 using Materia.Application.DTOs.Inventory;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
@@ -10,15 +11,20 @@ namespace Materia.Infrastructure.Inventory;
 /// Cache-aside product catalog for PoS autocomplete. Reads serve from Redis; on a cold
 /// miss the catalog is loaded once from the read model and written back. If Redis is
 /// unreachable, it falls back to the database so the cashier flow never breaks.
+///
+/// Every store shares one Redis, so the catalog is cached under a per-store key. Without a
+/// store in scope the key cannot be built and the call throws rather than mixing catalogs.
 /// </summary>
 public class RedisProductSearchCache(
     IConnectionMultiplexer redis,
     IProductQueryRepository products,
+    ICurrentStore currentStore,
     ILogger<RedisProductSearchCache> logger) : IProductSearchCache
 {
-    private const string CacheKey = "products:catalog";
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private string CacheKey => $"products:catalog:{currentStore.StoreId}";
 
     public async Task<IReadOnlyList<ProductSearchResult>> SearchAsync(
         string term, int limit, CancellationToken ct = default)
